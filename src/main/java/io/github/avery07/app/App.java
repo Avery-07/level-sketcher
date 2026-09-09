@@ -160,6 +160,7 @@ public final class App extends Application {
 
     private MenuBar buildMenuBar() {
         Menu file = new Menu(Messages.get("menu.file"));
+        MenuItem newItem = menuItem(Messages.get("menu.file.new"), "Shortcut+N", this::newFile);
         MenuItem open = menuItem(Messages.get("menu.file.open"), "Shortcut+O", this::openFile);
         MenuItem save = menuItem(Messages.get("menu.file.save"), "Shortcut+S", this::saveFile);
         MenuItem saveAs = menuItem(Messages.get("menu.file.saveAs"), "Shortcut+Shift+S", this::saveFileAs);
@@ -169,8 +170,8 @@ public final class App extends Application {
         MenuItem exportJson = menuItem(Messages.get("menu.file.exportJson"), null, this::exportJson);
         recentMenu = new Menu(Messages.get("menu.file.openRecent"));
         rebuildRecentMenu();
-        file.getItems().addAll(open, recentMenu, save, saveAs, new SeparatorMenuItem(),
-                importImg, new SeparatorMenuItem(), exportPng, exportSvg, exportJson);
+        file.getItems().addAll(newItem, new SeparatorMenuItem(), open, recentMenu, save, saveAs,
+                new SeparatorMenuItem(), importImg, new SeparatorMenuItem(), exportPng, exportSvg, exportJson);
 
         darkModeItem = new CheckMenuItem(Messages.get("menu.settings.darkMode"));
         darkModeItem.setSelected(theme == Theme.DARK);
@@ -976,21 +977,45 @@ public final class App extends Application {
     }
 
     private void confirmClose(javafx.stage.WindowEvent e) {
-        if (!document.isDirty()) {
+        if (!confirmDiscardChanges()) {
+            e.consume(); // save cancelled/failed or user cancelled — keep the window open
+        }
+    }
+
+    /**
+     * Start a fresh, empty project — after offering to save any unsaved changes. Keeps the symbol
+     * library; resets the sheets, selection, file, undo history, and returns to Assembly mode.
+     */
+    private void newFile() {
+        if (!confirmDiscardChanges()) {
             return;
+        }
+        document.workspace().sheets().clear();
+        document.undoManager().clear();
+        document.clearSelection();
+        document.setFile(null);
+        setMode(EditorMode.ASSEMBLY); // a new project starts in Assembly, ready to place sheets
+        document.markClean();
+        canvas.requestRender();
+    }
+
+    /** Offer Save / Discard / Cancel for unsaved changes; returns false only if the user cancels. */
+    private boolean confirmDiscardChanges() {
+        if (!document.isDirty()) {
+            return true;
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, Messages.get("dialog.saveBeforeClose"),
                 ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
         alert.setHeaderText(null);
         var result = alert.showAndWait();
         if (result.isEmpty() || result.get() == ButtonType.CANCEL) {
-            e.consume();
-        } else if (result.get() == ButtonType.YES) {
-            saveFile();
-            if (document.isDirty()) {
-                e.consume(); // save was cancelled or failed — don't close
-            }
+            return false;
         }
+        if (result.get() == ButtonType.YES) {
+            saveFile();
+            return !document.isDirty(); // save cancelled or failed — don't discard
+        }
+        return true; // NO — discard the changes
     }
 
     private void error(String message, Throwable ex) {
