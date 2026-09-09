@@ -64,7 +64,6 @@ public final class CanvasView extends StackPane implements CanvasContext {
 
     private static final double ELEMENT_HIT_PIXELS = 6;
     private static final double OBJECT_SNAP_PIXELS = 6;  // alignment catch distance, in screen px
-    private static final double OBJECT_SNAP_ESCAPE_PIXELS = 12; // free travel needed to re-snap
     private static final double BORDER_BAND = 6; // screen px grab band around a sheet's frame
     private static final double DEFAULT_SHEET_W = 400;
     private static final double DEFAULT_SHEET_H = 300;
@@ -102,12 +101,7 @@ public final class CanvasView extends StackPane implements CanvasContext {
     private boolean objectSnap;
     private boolean freehandSmooth; // smooth freehand strokes as they are drawn
     private boolean altBypass; // Alt held on the current gesture disables snapping
-    private final List<ObjectSnap.Guide> alignGuidesWorld = new ArrayList<>(); // world-space, transient
-    // Release cooldown so a snapped object can be dragged away freely instead of hopping between
-    // alignment lines: once a snap releases, re-snapping is suppressed until the drag travels clear.
-    private boolean snapEngaged;
-    private boolean snapSuppressed;
-    private Vec2 snapReleaseRef;
+    private final List<Snap.Guide> alignGuidesWorld = new ArrayList<>(); // world-space, transient
     // Peer sheet bounds for the active sheet move; captured once at press since peers don't move.
     private final List<Rect> sheetPeers = new ArrayList<>();
 
@@ -513,7 +507,7 @@ public final class CanvasView extends StackPane implements CanvasContext {
     private void paintAlignGuides(javafx.scene.canvas.GraphicsContext g) {
         g.setStroke(javafx.scene.paint.Color.web("#ec4899"));
         g.setLineWidth(1);
-        for (ObjectSnap.Guide guide : alignGuidesWorld) {
+        for (Snap.Guide guide : alignGuidesWorld) {
             Vec2 a = viewport.toScreen(guide.a());
             Vec2 b = viewport.toScreen(guide.b());
             g.strokeLine(a.x(), a.y(), b.x(), b.y());
@@ -560,7 +554,6 @@ public final class CanvasView extends StackPane implements CanvasContext {
     private void onPress(MouseEvent e) {
         requestFocus();
         altBypass = e.isAltDown();
-        resetSnapHold();
         commitRename();
         commitTextEdit();
         inspector.hide(); // any press on the canvas dismisses the inspector popup
@@ -1040,27 +1033,29 @@ public final class CanvasView extends StackPane implements CanvasContext {
     }
 
     /**
-     * The total local delta for a move gesture: snap the reference corner to the grid, then let
-     * object alignment nudge each axis onto a neighbour's edge/centre (overriding the grid on that
-     * axis when within tolerance), publishing the guides. Tracking an absolute delta from the
-     * reference corner keeps snapping stable frame to frame. Shared by single and multi moves.
+     * The total local delta for a move gesture: take the raw drag, then let a single unified snap
+     * pull each axis onto its nearest grid line or neighbour edge/centre, publishing any object
+     * guides. Working from the absolute drag position (not a per-frame accumulation) keeps the
+     * result stable and stateless frame to frame. Shared by single and multi moves.
      */
     private Vec2 snappedMoveDelta(Sheet owner, Rect boundsStart, Vec2 refStart,
                                   Vec2 grabOffset, Vec2 cur) {
-        Vec2 snappedRef = gridSnapped(cur.sub(grabOffset));
-        double totalDx = snappedRef.x() - refStart.x();
-        double totalDy = snappedRef.y() - refStart.y();
+        Vec2 rawRef = cur.sub(grabOffset);
+        double rawDx = rawRef.x() - refStart.x();
+        double rawDy = rawRef.y() - refStart.y();
         clearAlignGuides();
-        if (objectSnapActive() && !moveOthers.isEmpty()) {
-            ObjectSnap.Result r = moveObjectSnap(
-                    boundsStart.translate(totalDx, totalDy), moveOthers, localPerPixel(owner));
-            if (r.snapped()) {
-                totalDx += r.dx();
-                totalDy += r.dy();
-                addLocalGuides(owner, r.guides());
-            }
-        }
-        return new Vec2(totalDx, totalDy);
+        Snap.Result r = snapBox(owner, boundsStart.translate(rawDx, rawDy), moveOthers);
+        addLocalGuides(owner, r.guides());
+        return new Vec2(rawDx + r.dx(), rawDy + r.dy());
+    }
+
+    /**
+     * Snap a proposed local box against the peer boxes and the sheet grid, honouring the active
+     * toggles (and Alt to bypass). The single entry point both moves and vertex edits go through.
+     */
+    private Snap.Result snapBox(Sheet owner, Rect proposed, List<Rect> peers) {
+        return Snap.snap(proposed, peers, GridSnap.STEP, objectSnapTol(owner),
+                snapActive(), objectSnapActive() && !peers.isEmpty());
     }
 
     // ----- object-alignment support -----
@@ -1094,56 +1089,16 @@ public final class CanvasView extends StackPane implements CanvasContext {
         return worldPerPixel() / Math.max(1e-6, s.scale());
     }
 
-    private void resetSnapHold() {
-        snapEngaged = false;
-        snapSuppressed = false;
-        snapReleaseRef = null;
-    }
-
     /**
-     * Object-alignment snap for whole-object moves, wrapped in a release cooldown: after a snap
-     * lets go, re-snapping stays suppressed until the drag has travelled {@code escape} units clear
-     * of the release point — so pulling an object off a line gives a free zone to place it rather
-     * than immediately catching the next line.
-     */
-    private ObjectSnap.Result moveObjectSnap(Rect proposed, List<Rect> others,
-                                             double unitPerPixel) {
-        Vec2 ref = new Vec2(proposed.minX(), proposed.minY());
-        double escape = OBJECT_SNAP_ESCAPE_PIXELS * unitPerPixel;
-        if (snapSuppressed) {
-            if (snapReleaseRef == null || ref.distanceTo(snapReleaseRef) > escape) {
-                snapSuppressed = false;
-            } else {
-                return new ObjectSnap.Result(0, 0, java.util.List.of()); // held free
-            }
-        }
-        ObjectSnap.Result r = ObjectSnap.snap(proposed, others, OBJECT_SNAP_PIXELS * unitPerPixel);
-        if (r.snapped()) {
-            snapEngaged = true;
-        } else if (snapEngaged) {
-            snapEngaged = false;
-            snapSuppressed = true;
-            snapReleaseRef = ref;
-        }
-        return r;
-    }
-
-    /**
-     * The snapper for editing an element's geometry: grid snap first, then object alignment of the
-     * single dragged point against the peer boxes (treated as a degenerate rect), recording guides.
+     * The snapper for editing an element's geometry: the dragged point (a degenerate box) snaps to
+     * its nearest grid line or neighbour edge/centre through the same unified path as moves. The
+     * caller clears the guides each drag frame; this only adds the ones for the current point.
      */
     private ElementEditor.PointSnap editPointSnap(Sheet sheet) {
         return local -> {
-            Vec2 q = gridSnapped(local);
-            if (objectSnapActive() && !moveOthers.isEmpty()) {
-                ObjectSnap.Result r = ObjectSnap.snap(
-                        new Rect(q.x(), q.y(), q.x(), q.y()), moveOthers, objectSnapTol(sheet));
-                if (r.snapped()) {
-                    q = new Vec2(q.x() + r.dx(), q.y() + r.dy());
-                    addLocalGuides(sheet, r.guides());
-                }
-            }
-            return q;
+            Snap.Result r = snapBox(sheet, new Rect(local.x(), local.y(), local.x(), local.y()), moveOthers);
+            addLocalGuides(sheet, r.guides());
+            return new Vec2(local.x() + r.dx(), local.y() + r.dy());
         };
     }
 
@@ -1167,7 +1122,9 @@ public final class CanvasView extends StackPane implements CanvasContext {
         if (!objectSnapActive() || sheetPeers.isEmpty()) {
             return;
         }
-        ObjectSnap.Result r = moveObjectSnap(movingBounds, sheetPeers, worldPerPixel());
+        // Sheets align to each other in world space only — the grid is a per-sheet, local notion.
+        Snap.Result r = Snap.snap(movingBounds, sheetPeers, 0,
+                OBJECT_SNAP_PIXELS * worldPerPixel(), false, true);
         if (r.snapped()) {
             for (Sheet s : moving) {
                 s.setCenter(new Vec2(s.center().x() + r.dx(), s.center().y() + r.dy()));
@@ -1201,11 +1158,11 @@ public final class CanvasView extends StackPane implements CanvasContext {
     }
 
     /** Convert local-space alignment guides (from an element drag) to world space and store them. */
-    private void addLocalGuides(Sheet sheet, List<ObjectSnap.Guide> local) {
-        for (ObjectSnap.Guide guide : local) {
+    private void addLocalGuides(Sheet sheet, List<Snap.Guide> local) {
+        for (Snap.Guide guide : local) {
             Vec2 a = SheetGeometry.localToWorld(sheet, guide.a().x(), guide.a().y());
             Vec2 b = SheetGeometry.localToWorld(sheet, guide.b().x(), guide.b().y());
-            alignGuidesWorld.add(new ObjectSnap.Guide(a, b));
+            alignGuidesWorld.add(new Snap.Guide(a, b));
         }
     }
 
