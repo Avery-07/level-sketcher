@@ -104,7 +104,7 @@ public final class App extends Application {
     private Stage stage;
     private CanvasView canvas;
     private ComboBox<EditorMode> modeSelector;
-    private ButtonBase addSheetButton;
+    private ToggleButton addSheetButton;
     private ToggleButton multiSelectButton;
     private ToggleButton gridSnapButton;
     private ToggleButton objectSnapButton;
@@ -263,7 +263,17 @@ public final class App extends Application {
 
     /** All tools in one vertical column: sheet actions, then the drawing tools. */
     private Node buildToolColumn() {
-        addSheetButton = actionButton(Icons.addSheet(), Messages.get("tooltip.addSheet"), canvas::armAddSheet);
+        // A toggle rather than a plain button: it shows selected throughout Assembly mode, where
+        // adding a sheet is the default gesture. Clicking it arms an explicit placement and keeps
+        // it lit; syncModeUi() drives the selected state from the mode.
+        addSheetButton = new ToggleButton();
+        addSheetButton.setGraphic(Icons.addSheet());
+        addSheetButton.setPrefWidth(toolButtonWidth());
+        addSheetButton.setTooltip(new Tooltip(Messages.get("tooltip.addSheet")));
+        addSheetButton.setOnAction(e -> {
+            canvas.armAddSheet();
+            addSheetButton.setSelected(true);
+        });
         VBox column = new VBox(4,
                 addSheetButton,
                 actionButton(Icons.trash(), Messages.get("tooltip.deleteSelection"), canvas::deleteSelected),
@@ -692,6 +702,7 @@ public final class App extends Application {
         }
         drawButtons.forEach(b -> b.setDisable(assembly));
         addSheetButton.setDisable(!assembly);
+        addSheetButton.setSelected(assembly); // lit while Assembly adds sheets by default
     }
 
     private void installShortcuts(Scene scene) {
