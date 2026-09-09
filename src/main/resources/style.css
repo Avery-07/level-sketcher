@@ -150,6 +150,21 @@
     -fx-text-fill: -c-text-strong;
 }
 
+/* Plain combo boxes (e.g. the Symbols dialog's pattern picker) */
+.combo-box {
+    -fx-background-color: -c-hover;
+    -fx-background-radius: 6;
+}
+
+.combo-box .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -c-text;
+}
+
+.combo-box .arrow {
+    -fx-background-color: -c-icon;
+}
+
 .tool-icon {
     -fx-fill: transparent;
     -fx-stroke: -c-icon;
@@ -272,5 +287,31 @@
 }
 
 .color-picker .label {
+    -fx-text-fill: -c-text;
+}
+
+/* Color-picker palette popup (the swatch grid + "Custom Color…" link) */
+.color-palette {
+    -fx-background-color: -c-surface;
+    -fx-border-color: -c-border;
+    -fx-border-width: 1;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+}
+
+.color-palette .label {
+    -fx-text-fill: -c-text;
+}
+
+.color-palette .hyperlink {
+    -fx-text-fill: -c-accent;
+}
+
+/* The dialog opened by "Custom Color…" */
+.custom-color-dialog {
+    -fx-background-color: -c-surface;
+}
+
+.custom-color-dialog .label {
     -fx-text-fill: -c-text;
 }
