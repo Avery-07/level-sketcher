@@ -36,6 +36,10 @@ mvn clean package                  # build target/LevelSketcher.jar
 java -jar target/LevelSketcher.jar # run the built jar
 ```
 
+## License
+
+Released under the [MIT License](LICENSE) — free to use, modify, and distribute with attribution.
+
 ## Releasing (maintainer)
 
 Pushing a version tag builds the three OS bundles and publishes a Release automatically:
