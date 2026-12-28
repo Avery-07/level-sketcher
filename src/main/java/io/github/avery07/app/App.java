@@ -7,6 +7,7 @@ import io.github.avery07.model.symbol.SymbolType;
 import io.github.avery07.app.KeyBindings.Action;
 import io.github.avery07.persistence.ProjectIo;
 import io.github.avery07.persistence.SvgExporter;
+import io.github.avery07.ui.AppIcon;
 import io.github.avery07.ui.Colors;
 import io.github.avery07.ui.Icons;
 import io.github.avery07.ui.Language;
@@ -150,6 +151,7 @@ public final class App extends Application {
         stage.setScene(scene);
         applyTheme(loadEnumPref("theme", Theme.LIGHT)); // restore saved light/dark (scene attached)
         applyUiFont();           // root font size follows the UI-size factor (needs the scene)
+        AppIcon.applyTo(stage);
         stage.setTitle(titleFor(document));
         document.addChangeListener(() -> stage.setTitle(titleFor(document)));
         stage.setOnCloseRequest(this::confirmClose);
@@ -551,6 +553,7 @@ public final class App extends Application {
         Alert alert = new Alert(Alert.AlertType.INFORMATION, Messages.get("language.restartMessage"));
         alert.setTitle(Messages.get("language.restartTitle"));
         alert.setHeaderText(null);
+        AppIcon.applyTo(alert);
         alert.showAndWait();
     }
 
@@ -953,6 +956,7 @@ public final class App extends Application {
                 Alert alert = new Alert(Alert.AlertType.INFORMATION,
                         Messages.get("dialog.importNeedSheet"));
                 alert.setHeaderText(null);
+                AppIcon.applyTo(alert);
                 alert.showAndWait();
             }
         } catch (IOException ex) {
@@ -1007,6 +1011,7 @@ public final class App extends Application {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, Messages.get("dialog.saveBeforeClose"),
                 ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
         alert.setHeaderText(null);
+        AppIcon.applyTo(alert);
         var result = alert.showAndWait();
         if (result.isEmpty() || result.get() == ButtonType.CANCEL) {
             return false;
@@ -1021,6 +1026,7 @@ public final class App extends Application {
     private void error(String message, Throwable ex) {
         Alert alert = new Alert(Alert.AlertType.ERROR, message + ":\n" + ex.getMessage());
         alert.setHeaderText(null);
+        AppIcon.applyTo(alert);
         alert.showAndWait();
     }
 

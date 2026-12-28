@@ -31,6 +31,7 @@ public final class ShortcutsDialog {
 
     public static void show(Stage owner, KeyBindings bindings, Theme theme) {
         Stage stage = new Stage();
+        AppIcon.applyTo(stage);
         stage.initOwner(owner);
         stage.initModality(Modality.APPLICATION_MODAL);
         stage.setTitle(Messages.get("shortcuts.title"));

@@ -39,6 +39,7 @@ public final class SymbolsDialog {
 
     public static void show(Stage owner, SymbolLibrary library, Runnable onChange, Theme theme) {
         Stage stage = new Stage();
+        AppIcon.applyTo(stage);
         stage.initOwner(owner);
         stage.initModality(Modality.APPLICATION_MODAL);
         stage.setTitle(Messages.get("symbols.title"));
